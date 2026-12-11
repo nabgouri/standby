@@ -4,7 +4,7 @@
  * hosts and runs the agent. Nothing here stays running on your machine.
  */
 
-import { create, MARU_MODEL } from '@onkeiki/agents'
+import { create } from '@onkeiki/agents'
 import { DAILY_DEAL_CHECK, SYSTEM_PROMPT } from './prompt.js'
 import { tools } from './tools.js'
 
@@ -23,8 +23,9 @@ const kit = create({
   // Stored encrypted on Keiki; tools read it with ctx.secrets.get().
   secrets: { MONID_API_KEY: requireEnv('MONID_API_KEY') },
   agent: {
-    // Maru lets Keiki pick the model per turn and is the one option that runs tools on every plan.
-    model: MARU_MODEL,
+    // A fixed model id turns off Maru, Keiki's per-turn router. Set this to
+    // 'keiki:maru' to let Keiki choose the model again.
+    model: 'anthropic/claude-sonnet-5.5',
     maxSteps: 10,
     historyLimit: 40,
     systemPrompt: () => SYSTEM_PROMPT,
