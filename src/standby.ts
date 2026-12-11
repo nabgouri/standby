@@ -92,6 +92,17 @@ export async function saveProfile(
   return profile
 }
 
+/**
+ * Forget the user: their profile and which destinations were checked or
+ * alerted. Today's usage count stays, so starting over cannot be used to get
+ * around the daily caps.
+ */
+export async function clearProfile(store: Store): Promise<void> {
+  await store.set('profile', null)
+  await store.set('checked', null)
+  await store.set('alerted', null)
+}
+
 /** Count one paid call against today's cap, or throw `LimitError`. */
 async function spend(store: Store, kind: keyof typeof DAILY_LIMITS, today: string): Promise<void> {
   const raw = asRecord(await store.get('usage'))

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { Monid, MonidInput } from '../src/monid'
 import {
   checkTrip,
+  clearProfile,
   DAILY_LIMITS,
   findDeal,
   LimitError,
@@ -65,6 +66,21 @@ describe('profile', () => {
 
   test('is null before anything is saved', async () => {
     expect(await loadProfile(memoryStore())).toBeNull()
+  })
+})
+
+describe('clearProfile', () => {
+  test('forgets the airport and alert history but keeps today\'s usage count', async () => {
+    const store = memoryStore()
+    await saveProfile(store, { homeAirports: ['SFO'] })
+    await store.set('alerted', { SAN: '2026-12-11' })
+    await store.set('checked', { SAN: '2026-12-11' })
+    await store.set('usage', { day: '2026-12-11', scan: 2, check: 3, reprice: 0 })
+    await clearProfile(store)
+    expect(await loadProfile(store)).toBeNull()
+    expect(await store.get('alerted')).toBeNull()
+    expect(await store.get('checked')).toBeNull()
+    expect(await store.get('usage')).toEqual({ day: '2026-12-11', scan: 2, check: 3, reprice: 0 })
   })
 })
 

@@ -67,12 +67,13 @@ The rule lives in [`judge`](src/deals.ts) and is covered by tests, including a r
 
 ## Tools
 
-The agent has six tools. Each paid one is a single Monid call.
+The agent has seven tools. Each paid one is a single Monid call.
 
 | Tool | What it does | Monid endpoint | Cost |
 | --- | --- | --- | --- |
 | `save_trip_profile` | Saves home airport, budget, trip length, nonstop preference | none | free |
 | `get_trip_profile` | Reads the saved profile | none | free |
+| `reset_trip_profile` | Erases the saved profile and alert history when the user says "start over" | none | free |
 | `find_cheap_flights` | Cheapest cached round trips from the home airport | `jinko` `/flights/destinations` | $0.002 |
 | `check_price` | Is this trip below its usual price? | `serpapi` `/google/flights` | $0.015 |
 | `check_for_deals` | Scan, check up to 3 destinations, return one deal or none | both of the above | up to $0.047 |
@@ -106,7 +107,7 @@ Then push the agent to Keiki:
 bun run sync
 ```
 
-This uploads the prompt, the six tools, the daily loop and the Monid key (stored as an encrypted Keiki secret). Keiki hosts the agent from then on; nothing keeps running on your machine.
+This uploads the prompt, the seven tools, the daily loop and the Monid key (stored as an encrypted Keiki secret). Keiki hosts the agent from then on; nothing keeps running on your machine.
 
 To talk to it without a phone, open the agent's Test tab in the Keiki dashboard. To text it, open the Channels tab for the shared iMessage number and join code.
 
@@ -125,7 +126,7 @@ The tests cover the deal rule, candidate selection, alert wording, the Monid cli
 | --- | --- |
 | [`src/agent.ts`](src/agent.ts) | Agent definition and `kit.sync()` |
 | [`src/prompt.ts`](src/prompt.ts) | System prompt and the daily loop |
-| [`src/tools.ts`](src/tools.ts) | The six tools |
+| [`src/tools.ts`](src/tools.ts) | The seven tools |
 | [`src/standby.ts`](src/standby.ts) | Scan, price check, daily run, re-price, per-user caps |
 | [`src/deals.ts`](src/deals.ts) | Pure deal logic and alert wording |
 | [`src/monid.ts`](src/monid.ts) | Monid REST client |

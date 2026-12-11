@@ -90,4 +90,34 @@ describe('createMonid', () => {
     expect(error).toBeInstanceOf(MonidError)
     expect(error.code as string).toBe(code)
   })
+
+  test('retries when Monid\'s network refuses the request, then succeeds', async () => {
+    const { fetch, calls } = fakeFetch([
+      { status: 403, body: '<HTML><TITLE>ERROR: The request could not be satisfied</TITLE></HTML>' },
+      { status: 200, body: { runId: 'r1', status: 'COMPLETED', output: { ok: true }, providerResponse: { httpStatus: 200 } } },
+    ])
+    expect(await run(createMonid('monid_test_key', { fetch, retryMs: [1] }))).toEqual({ ok: true })
+    expect(calls).toHaveLength(2)
+  })
+
+  test('reports a network refusal as such, not as a bad key', async () => {
+    const page = '<HTML><TITLE>ERROR: The request could not be satisfied</TITLE></HTML>'
+    const { fetch, calls } = fakeFetch([
+      { status: 403, body: page },
+      { status: 403, body: page },
+    ])
+    const error = await failure(run(createMonid('monid_test_key', { fetch, retryMs: [1] })))
+    expect(error.code).toBe('edge')
+    expect(error.message).toContain('HTTP 403')
+    expect(error.message).toContain('The request could not be satisfied')
+    expect(error.message).not.toContain('API key')
+    expect(calls).toHaveLength(2)
+  })
+
+  test('still reports a real key rejection without retrying', async () => {
+    const { fetch, calls } = fakeFetch([{ status: 401, body: { code: 401, message: 'Invalid API key format' } }])
+    const error = await failure(run(createMonid('bad', { fetch, retryMs: [1] })))
+    expect(error.code).toBe('auth')
+    expect(calls).toHaveLength(1)
+  })
 })

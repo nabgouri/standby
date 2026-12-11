@@ -9,7 +9,7 @@ import { Effect, Schema } from 'effect'
 import { defineTool, type ToolContext, type ToolDefinition } from '@onkeiki/agents'
 import { formatDates, isoDay, stopsLabel, type Fare } from './deals.js'
 import { createMonid, type Monid } from './monid.js'
-import { checkTrip, findDeal, loadProfile, reprice, saveProfile, scanFares, type Profile, type Store } from './standby.js'
+import { checkTrip, clearProfile, findDeal, loadProfile, reprice, saveProfile, scanFares, type Profile, type Store } from './standby.js'
 
 /**
  * The SDK captures a tool's source file from the stack trace, but only matches
@@ -131,6 +131,17 @@ export const getTripProfile = tool({
   },
 })
 
+export const resetTripProfile = tool({
+  name: 'reset_trip_profile',
+  description:
+    "Erase everything saved about the user: home airport, preferences and alert history. Call it only when they ask to start over, reset, or be forgotten.",
+  input: Schema.Struct({}),
+  run: async (_input, { store }) => {
+    await clearProfile(store)
+    return { cleared: true }
+  },
+})
+
 export const findCheapFlights = tool({
   name: 'find_cheap_flights',
   description:
@@ -234,4 +245,4 @@ export const repriceFare = tool({
   },
 })
 
-export const tools = [saveTripProfile, getTripProfile, findCheapFlights, checkPrice, checkForDeals, repriceFare]
+export const tools = [saveTripProfile, getTripProfile, resetTripProfile, findCheapFlights, checkPrice, checkForDeals, repriceFare]
