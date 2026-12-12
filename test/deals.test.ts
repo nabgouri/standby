@@ -1,16 +1,28 @@
 import { describe, expect, test } from 'bun:test'
+import { airportsIn, GATEWAYS, gatewaysIn, placeOf } from '../src/airports'
 import {
   addDays,
+  ANYWHERE,
+  cheapestAbroad,
   daysBetween,
+  fareWords,
   formatAlert,
   formatDates,
+  formatTripAlert,
   googleFlightsUrl,
+  homeCountry,
+  inScope,
+  isAbroad,
+  isOpen,
   judge,
   parseDestinations,
   parsePriceInsights,
   pickCandidates,
+  priceDrop,
+  toScope,
   type Fare,
   type PriceInsights,
+  type TrackedTrip,
 } from '../src/deals'
 // Trimmed from a real Jinko response for New York, recorded 2026-12-10.
 import destinations from './fixtures/jinko-destinations.json'
@@ -151,6 +163,104 @@ describe('pickCandidates', () => {
   })
 })
 
+describe('airports', () => {
+  test('knows the country and continent of an airport', () => {
+    expect(placeOf('dtw')).toEqual({ country: 'US', continent: 'north_america' })
+    expect(placeOf('CUN')).toEqual({ country: 'MX', continent: 'north_america' })
+    expect(placeOf('NRT')).toEqual({ country: 'JP', continent: 'asia' })
+    expect(placeOf('LHR')).toEqual({ country: 'GB', continent: 'europe' })
+    expect(placeOf('ZZZ')).toBeNull()
+  })
+
+  test('lists the main airports of the named countries', () => {
+    const codes = airportsIn(['JP', 'KR'], 50, 3)
+    expect(codes).toHaveLength(50) // every large airport, then medium ones up to one full batch
+    for (const hub of ['HND', 'NRT', 'KIX', 'ICN', 'GMP']) expect(codes).toContain(hub)
+    expect(codes.every((code) => ['JP', 'KR'].includes(placeOf(code)!.country))).toBe(true)
+    expect(airportsIn(['XX'], 50, 3)).toEqual([])
+  })
+
+  test('a big country takes more batches, and gets no list at all when its large airports do not fit', () => {
+    const us = airportsIn(['US'], 50, 3)
+    expect(us).toHaveLength(100)
+    for (const hub of ['JFK', 'LAX', 'ORD', 'MIA', 'SEA']) expect(us).toContain(hub)
+    expect(airportsIn(['US'], 50, 1)).toEqual([])
+  })
+
+  test('the gateways are a hundred known airports, and each half covers every continent', () => {
+    expect(new Set(GATEWAYS).size).toBe(100)
+    expect(GATEWAYS.filter((code) => placeOf(code) === null)).toEqual([])
+    for (const half of [GATEWAYS.slice(0, 50), GATEWAYS.slice(50)]) {
+      const continents = new Set(half.map((code) => placeOf(code)!.continent))
+      expect([...continents].sort()).toEqual(['africa', 'asia', 'europe', 'north_america', 'oceania', 'south_america'])
+    }
+    expect(gatewaysIn(['oceania'])).toEqual(['SYD', 'AKL', 'MEL', 'BNE', 'NAN', 'PPT'])
+  })
+
+  test('a country with only small airports still gets a list', () => {
+    expect(airportsIn(['AD'], 50, 3)).toEqual(['ALV'])
+  })
+})
+
+describe('scope', () => {
+  const to = (destination: string) => fare({ destination })
+
+  test('nothing set means anywhere', () => {
+    expect(toScope({})).toEqual(ANYWHERE)
+    expect(isOpen(ANYWHERE)).toBe(true)
+    expect(inScope(to('ZZZ'), ANYWHERE, 'US')).toBe(true)
+  })
+
+  test('domestic and international are relative to the home country', () => {
+    const domestic = toScope({ kind: 'domestic' })
+    const abroad = toScope({ kind: 'international' })
+    expect(inScope(to('DTW'), domestic, 'US')).toBe(true)
+    expect(inScope(to('CUN'), domestic, 'US')).toBe(false)
+    expect(inScope(to('CUN'), abroad, 'US')).toBe(true)
+    expect(inScope(to('DTW'), abroad, 'US')).toBe(false)
+    // The same Detroit fare is abroad for someone flying from Toronto.
+    expect(inScope(to('DTW'), abroad, 'CA')).toBe(true)
+    expect(homeCountry([fare({ origin: 'YYZ' })])).toBe('CA')
+  })
+
+  test('a US territory is home for a US traveller but can still be named', () => {
+    expect(isAbroad(to('SJU'), 'US')).toBe(false)
+    expect(inScope(to('SJU'), toScope({ kind: 'domestic' }), 'US')).toBe(true)
+    expect(inScope(to('SJU'), toScope({ countries: ['PR'] }), 'US')).toBe(true)
+  })
+
+  test('a mix of countries and continents keeps a fare that matches either', () => {
+    const scope = toScope({ countries: ['us', 'MX'], continents: ['Asia'] })
+    expect(['DTW', 'CUN', 'NRT', 'LHR'].filter((code) => inScope(to(code), scope, 'US'))).toEqual(['DTW', 'CUN', 'NRT'])
+  })
+
+  test('"abroad but not Canada"', () => {
+    const scope = toScope({ kind: 'international', excludeCountries: ['CA'] })
+    expect(['DTW', 'YYZ', 'CUN'].filter((code) => inScope(to(code), scope, 'US'))).toEqual(['CUN'])
+  })
+
+  test('the cheapest fares abroad are one per country, not five towns in the nearest one', () => {
+    // The order a live scan from San Francisco gave on 2026-12-11.
+    const fares = [
+      fare({ city: 'Los Angeles', destination: 'ONT', price: 67 }),
+      fare({ city: 'Calgary', destination: 'YYC', price: 248 }),
+      fare({ city: 'Kelowna', destination: 'YLW', price: 264 }),
+      fare({ city: 'Vancouver', destination: 'YVR', price: 276 }),
+      fare({ city: 'Nassau', destination: 'NAS', price: 366 }),
+      fare({ city: 'Mexico City', destination: 'MEX', price: 371 }),
+      fare({ city: 'Cancun', destination: 'CUN', price: 418 }),
+      fare({ city: 'Dublin', destination: 'DUB', price: 542 }),
+    ]
+    expect(cheapestAbroad(fares, 'US', 3).map((f) => f.city)).toEqual(['Calgary', 'Nassau', 'Mexico City'])
+    expect(cheapestAbroad(fares, null, 3)).toEqual([])
+  })
+
+  test('an airport it cannot place never passes a filter', () => {
+    expect(inScope(to('ZZZ'), toScope({ kind: 'international' }), 'US')).toBe(false)
+    expect(inScope(to('ZZZ'), toScope({ kind: 'domestic' }), 'US')).toBe(false)
+  })
+})
+
 describe('wording', () => {
   test('alert is three plain-text bubbles with the numbers behind it', () => {
     const text = formatAlert(fare(), judge(99, insights()))
@@ -179,5 +289,81 @@ describe('wording', () => {
     expect(googleFlightsUrl({ origin: 'JFK', destination: 'CLE', departDate: '2027-02-11', returnDate: null })).toBe(
       'https://www.google.com/travel/flights?q=Flights%20from%20JFK%20to%20CLE%20on%202027-02-11',
     )
+  })
+})
+
+describe('tracked trips', () => {
+  const trip = (over: Partial<TrackedTrip> = {}): TrackedTrip => ({
+    id: 'LIS-05-03',
+    city: 'Lisbon',
+    origin: 'JFK',
+    destination: 'LIS',
+    departDate: '2027-05-03',
+    returnDate: '2027-05-10',
+    paidUsd: null,
+    targetUsd: null,
+    nonstop: false,
+    airline: null,
+    cabin: 'economy',
+    addedOn: '2026-12-12',
+    startUsd: null,
+    lastUsd: null,
+    lastChecked: null,
+    alertedUsd: null,
+    ...over,
+  })
+
+  test('a booked trip is worth a text at 10% under what was paid, not before', () => {
+    const booked = trip({ paidUsd: 640, startUsd: 700 })
+    expect(priceDrop(booked, 577)).toBeNull()
+    expect(priceDrop(booked, 576)).toEqual({ from: 640, kind: 'paid' })
+    // What was paid is the reference, not the price when tracking started.
+    expect(priceDrop(booked, 620)).toBeNull()
+  })
+
+  test('a planned trip uses its target, or 10% under the first price when there is none', () => {
+    expect(priceDrop(trip({ targetUsd: 500, startUsd: 520 }), 501)).toBeNull()
+    expect(priceDrop(trip({ targetUsd: 500, startUsd: 520 }), 500)).toEqual({ from: 500, kind: 'target' })
+    expect(priceDrop(trip({ startUsd: 600 }), 545)).toBeNull()
+    expect(priceDrop(trip({ startUsd: 600 }), 540)).toEqual({ from: 600, kind: 'start' })
+    expect(priceDrop(trip(), 100)).toBeNull() // nothing to compare with yet
+  })
+
+  test('after an alert, only a further 5% fall is worth another', () => {
+    const alerted = trip({ paidUsd: 640, alertedUsd: 560 })
+    expect(priceDrop(alerted, 540)).toBeNull()
+    expect(priceDrop(alerted, 532)).toEqual({ from: 640, kind: 'paid' })
+  })
+
+  test('says what kind of fare the price is the lowest of', () => {
+    expect(fareWords(trip())).toBe('fare')
+    expect(fareWords(trip({ nonstop: true, airline: 'TP' }))).toBe('nonstop TP fare')
+    expect(fareWords(trip({ cabin: 'premium_economy' }))).toBe('premium economy fare')
+  })
+
+  test('words a price drop on a booked trip without claiming it is the same flight', () => {
+    const text = formatTripAlert(trip({ paidUsd: 640, nonstop: true }), 560, { from: 640, kind: 'paid' }, null)
+    expect(text.split('\n\n')).toEqual([
+      'Price drop on your booked trip: Lisbon (JFK–LIS), May 3–10.',
+      'The lowest nonstop fare for those dates is now $560, $80 (13%) under the $640 you paid. If that is your flight, ask the airline about a credit for the difference.',
+      'Check it: https://www.google.com/travel/flights?q=Flights%20from%20JFK%20to%20LIS%20on%202027-05-03%20through%202027-05-10',
+    ])
+  })
+
+  test('words a planned trip with the usual price next to it', () => {
+    const verdict = judge(480, insights({ typicalLow: 520, typicalHigh: 760 }))
+    expect(formatTripAlert(trip({ targetUsd: 500 }), 480, { from: 500, kind: 'target' }, verdict).split('\n\n').slice(0, 2)).toEqual([
+      'Your tracked trip hit your price: Lisbon (JFK–LIS), May 3–10.',
+      'The lowest fare for those dates is now $480, against your $500 target. Under the usual $520–$760 for these dates.',
+    ])
+    expect(formatTripAlert(trip({ startUsd: 600 }), 540, { from: 600, kind: 'start' }, null).split('\n\n')[1]).toBe(
+      'The lowest fare for those dates is now $540, down $60 (10%) from $600 when you started tracking.',
+    )
+  })
+
+  test('a watchlist deal says so', () => {
+    const verdict = judge(99, insights())
+    expect(formatAlert(fare(), verdict, true).split('\n\n')[0]).toBe('Watchlist deal from New York: Detroit for $99 round trip.')
+    expect(formatAlert(fare(), verdict).split('\n\n')[0]).toBe('Deal from New York: Detroit for $99 round trip.')
   })
 })

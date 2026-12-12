@@ -4,6 +4,8 @@
  * No network and no clock in here, so all of it is unit-tested.
  */
 
+import { CONTINENTS, placeOf, type Continent } from './airports.js'
+
 export type Fare = {
   /** Destination city, e.g. "Detroit". */
   readonly city: string
@@ -45,6 +47,100 @@ export type Verdict = {
   readonly median: number | null
   /** One plain sentence with the numbers behind the verdict. */
   readonly reason: string
+}
+
+/**
+ * Where the user wants to fly. `kind` is relative to their home country;
+ * the lists narrow it further. An empty scope means anywhere in the world.
+ */
+export type Scope = {
+  readonly kind: 'anywhere' | 'domestic' | 'international'
+  /** ISO two-letter codes. With `continents`, a fare may match either list. */
+  readonly countries: ReadonlyArray<string>
+  readonly continents: ReadonlyArray<Continent>
+  readonly excludeCountries: ReadonlyArray<string>
+}
+
+export const ANYWHERE: Scope = { kind: 'anywhere', countries: [], continents: [], excludeCountries: [] }
+
+/** True when the scope filters nothing out. */
+export const isOpen = (scope: Scope): boolean =>
+  scope.kind === 'anywhere' && scope.countries.length + scope.continents.length + scope.excludeCountries.length === 0
+
+/** Validate and tidy a scope from a tool call or saved state. Throws on values it cannot read. */
+export function toScope(input: { kind?: unknown; countries?: unknown; continents?: unknown; excludeCountries?: unknown }): Scope {
+  const kind = input.kind === undefined || input.kind === null ? 'anywhere' : String(input.kind).trim().toLowerCase()
+  if (kind !== 'anywhere' && kind !== 'domestic' && kind !== 'international') {
+    throw new Error('scope must be anywhere, domestic or international')
+  }
+  const list = (value: unknown): string[] => (Array.isArray(value) ? value.map((item) => String(item).trim()).filter(Boolean) : [])
+  const countryCodes = (value: unknown): string[] => {
+    const codes = [...new Set(list(value).map((code) => (code.toUpperCase() === 'UK' ? 'GB' : code.toUpperCase())))]
+    if (codes.some((code) => !/^[A-Z]{2}$/.test(code))) throw new Error('countries must be two-letter ISO codes, e.g. JP or MX')
+    return codes
+  }
+  const continents = [...new Set(list(input.continents).map((name) => name.toLowerCase().replace(/[\s-]+/g, '_')))]
+  if (continents.some((name) => !CONTINENTS.includes(name as Continent))) {
+    throw new Error(`continents must be from: ${CONTINENTS.join(', ')}`)
+  }
+  return {
+    kind,
+    countries: countryCodes(input.countries),
+    continents: continents as Continent[],
+    excludeCountries: countryCodes(input.excludeCountries),
+  }
+}
+
+/**
+ * US territories have their own ISO codes, but a flight there from the US is
+ * a domestic trip: no passport, no customs.
+ */
+const TERRITORY_OF: Readonly<Record<string, string>> = { PR: 'US', VI: 'US', GU: 'US', MP: 'US', AS: 'US' }
+const nation = (country: string): string => TERRITORY_OF[country] ?? country
+
+/** The country the fares start from, or null when none of the origins is in the airport table. */
+export function homeCountry(fares: ReadonlyArray<Fare>): string | null {
+  for (const fare of fares) {
+    const place = placeOf(fare.origin)
+    if (place) return nation(place.country)
+  }
+  return null
+}
+
+/** The fare's destination country, or null for an airport the table does not have. */
+export const countryOf = (fare: Fare): string | null => placeOf(fare.destination)?.country ?? null
+
+/** True when the fare lands in a known country other than `home`. */
+export function isAbroad(fare: Fare, home: string | null): boolean {
+  const country = countryOf(fare)
+  return country !== null && home !== null && nation(country) !== home
+}
+
+/**
+ * The cheapest fare abroad from each of the `max` cheapest countries. One per
+ * country, because the cheapest fares abroad are otherwise all the nearest
+ * neighbour: from San Francisco, five Canadian towns before anywhere else.
+ */
+export function cheapestAbroad(fares: ReadonlyArray<Fare>, home: string | null, max: number): Fare[] {
+  const picked = new Map<string, Fare>()
+  for (const fare of [...fares].sort((a, b) => a.price - b.price)) {
+    if (picked.size >= max) break
+    const country = countryOf(fare)
+    if (country && isAbroad(fare, home) && !picked.has(country)) picked.set(country, fare)
+  }
+  return [...picked.values()]
+}
+
+/** Whether a fare's destination is inside the scope. A destination that cannot be placed never matches a filter. */
+export function inScope(fare: Fare, scope: Scope, home: string | null): boolean {
+  if (isOpen(scope)) return true
+  const place = placeOf(fare.destination)
+  if (!place) return false
+  if (scope.excludeCountries.includes(place.country)) return false
+  if (scope.kind === 'domestic' && nation(place.country) !== home) return false
+  if (scope.kind === 'international' && (home === null || nation(place.country) === home)) return false
+  if (scope.countries.length + scope.continents.length === 0) return true
+  return scope.countries.includes(place.country) || (place.continent !== null && scope.continents.includes(place.continent))
 }
 
 /** A fare this far under its 60-day median counts as a deal even inside the usual range. */
@@ -161,8 +257,89 @@ export function pickCandidates(
   return picked
 }
 
+export const CABINS = ['economy', 'premium_economy', 'business', 'first'] as const
+export type Cabin = (typeof CABINS)[number]
+
+/** One round trip with fixed dates that the user asked to have watched. */
+export type TrackedTrip = {
+  readonly id: string
+  /** Destination as the user would say it, e.g. "Lisbon". */
+  readonly city: string
+  readonly origin: string
+  readonly destination: string
+  readonly departDate: string
+  readonly returnDate: string
+  /** What the user paid, when the trip is booked. A price drop is measured against this. */
+  readonly paidUsd: number | null
+  /** For a trip not booked yet: alert at or under this price. */
+  readonly targetUsd: number | null
+  readonly nonstop: boolean
+  /** Two-character airline code. Null compares with every airline. */
+  readonly airline: string | null
+  readonly cabin: Cabin
+  readonly addedOn: string
+  /** The lowest fare on the first check: the reference when nothing was paid and no target was set. */
+  readonly startUsd: number | null
+  readonly lastUsd: number | null
+  readonly lastChecked: string | null
+  /** The price in the last alert. The next alert needs a further fall. */
+  readonly alertedUsd: number | null
+}
+
+/** A fall this large from the reference price is worth a text. */
+export const PRICE_DROP = 0.1
+/** After an alert, the price has to fall this much further before the next one. */
+export const FURTHER_DROP = 0.05
+
+export type PriceDrop = {
+  /** The price the fall is measured from. */
+  readonly from: number
+  readonly kind: 'paid' | 'target' | 'start'
+}
+
+/**
+ * Whether `price` is worth a text for this trip, and against what.
+ *
+ * - Booked: 10% or more under what was paid.
+ * - Planned with a target: at or under the target.
+ * - Planned without one: 10% or more under the price when tracking started.
+ *
+ * Once alerted, nothing more until the price is 5% under the alerted price.
+ */
+export function priceDrop(trip: TrackedTrip, price: number): PriceDrop | null {
+  if (trip.alertedUsd !== null && price > trip.alertedUsd * (1 - FURTHER_DROP)) return null
+  if (trip.paidUsd !== null) return price <= trip.paidUsd * (1 - PRICE_DROP) ? { from: trip.paidUsd, kind: 'paid' } : null
+  if (trip.targetUsd !== null) return price <= trip.targetUsd ? { from: trip.targetUsd, kind: 'target' } : null
+  if (trip.startUsd !== null && price <= trip.startUsd * (1 - PRICE_DROP)) return { from: trip.startUsd, kind: 'start' }
+  return null
+}
+
+/** "nonstop UA fare", "business fare": what the tracked price is the lowest of. */
+export function fareWords(trip: Pick<TrackedTrip, 'cabin' | 'nonstop' | 'airline'>): string {
+  return [trip.cabin === 'economy' ? '' : trip.cabin.replace('_', ' '), trip.nonstop ? 'nonstop' : '', trip.airline ?? '', 'fare'].filter(Boolean).join(' ')
+}
+
+/** The text for a tracked trip whose price fell: three bubbles, like a deal alert. */
+export function formatTripAlert(trip: TrackedTrip, price: number, drop: PriceDrop, verdict: Verdict | null): string {
+  const where = `${trip.city} (${trip.origin}–${trip.destination}), ${formatDates(trip.departDate, trip.returnDate)}`
+  // Said as the lowest fare for the dates, because it is not known to be the user's own flight.
+  const now = `The lowest ${fareWords(trip)} for those dates is now $${round(price)}`
+  const off = `$${round(drop.from - price)} (${Math.round((1 - price / drop.from) * 100)}%)`
+  const usual = verdict ? ` ${verdict.reason}` : ''
+  const lines =
+    drop.kind === 'paid'
+      ? [
+          `Price drop on your booked trip: ${where}.`,
+          `${now}, ${off} under the $${round(drop.from)} you paid. If that is your flight, ask the airline about a credit for the difference.`,
+        ]
+      : drop.kind === 'target'
+        ? [`Your tracked trip hit your price: ${where}.`, `${now}, against your $${round(drop.from)} target.${usual}`]
+        : [`Your tracked trip dropped: ${where}.`, `${now}, down ${off} from $${round(drop.from)} when you started tracking.${usual}`]
+  return [...lines, `Check it: ${googleFlightsUrl(trip)}`].join('\n\n')
+}
+
 /** The alert text: plain text, at most three iMessage bubbles (blank line = new bubble). */
-export function formatAlert(fare: Fare, verdict: Verdict): string {
+export function formatAlert(fare: Fare, verdict: Verdict, watched = false): string {
   // The verdict price is the live one. Name the scanned airline only when the
   // scanned fare is close to it, since a far-off price means other flights.
   const sameFare = Math.abs(fare.price - verdict.price) <= verdict.price * 0.15
@@ -170,7 +347,7 @@ export function formatAlert(fare: Fare, verdict: Verdict): string {
     .filter(Boolean)
     .join(', ')
   return [
-    `Deal from ${fare.originCity}: ${fare.city} for $${round(verdict.price)} round trip.`,
+    `${watched ? 'Watchlist deal' : 'Deal'} from ${fare.originCity}: ${fare.city} for $${round(verdict.price)} round trip.`,
     `${verdict.reason} ${trip}.`,
     `Check it: ${googleFlightsUrl(fare)}`,
   ].join('\n\n')
