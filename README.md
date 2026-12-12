@@ -35,7 +35,7 @@ Two facts about the fare provider shape all of this. It has no country filter an
 
 ### Watchlist
 
-Tell it the places you care about ("keep an eye on Tokyo and Lisbon") and it keeps a watchlist of up to ten. Those places are scanned by name every day, whatever the daily alerts otherwise cover, and take up to two of the day's three price checks, the place that has waited longest first. A deal there is sent ahead of any other and starts with "Watchlist deal".
+Tell it the places you care about ("keep an eye on Tokyo and Lisbon") and it keeps a watchlist of up to ten. City names work for about 200 major cities; a country becomes its two or three main cities. Those places are scanned by name every day, whatever the daily alerts otherwise cover, and take up to two of the day's three price checks, the place that has waited longest first. A deal there is sent ahead of any other and starts with "Watchlist deal".
 
 ### Tracked trips and price drops
 
@@ -75,29 +75,41 @@ The wording and layout come from the code; the Cleveland numbers are test data.
 
 ## A real conversation
 
-This is the first conversation with the deployed agent, run in Keiki's phone preview on December 11, 2026. The fares are live Monid results from that day.
+This is the conversation in the demo video, recorded in Keiki's phone preview on December 12, 2026 with the deployed agent. Standby's replies are copied from the recording, and the fares are live Monid results from that day. The $185 booking is an example figure.
 
 > **You:** Hi
 >
-> **Standby:** Hey — what's your home airport?
+> **Standby:** Hi! What's your home airport or city? I watch round-trip fares from there and text you only when one is priced below what that route usually costs.
 >
 > **You:** New York
 >
-> **Standby:** Got it — NYC is saved. I'll watch round-trip fares from New York and only text you when one drops below its usual price.
+> **Standby:** You're set with New York (all airports). I check fares every day and text you at most once a day, only when something is truly below its usual price. You can ask me about flights any time. You can also give me places to watch first, or a trip with dates, booked or not, and I'll follow its price.
 >
-> **You:** Where can I go for under $200 in February?
+> **You:** Where can I go for under $400
 >
-> **Standby:** A few cheap ones from NYC in February: Detroit $99 on Frontier, Cleveland $133 on JetBlue, Melbourne FL $148 on Delta, Washington $151 on JetBlue, and Austin $152 on Frontier. If you want, I can check which ones are actually below their usual price.
+> **Standby:** Happy to look. Where do you want to search: anywhere, only inside the US, only abroad, or particular countries or regions?
 >
-> **You:** is the Detroit one a good price?
+> **You:** abroad, but not Canada
 >
-> **Standby:** $99 to Detroit is cheap, but not a deal. That route is usually $70–$145 for those dates, so it's right in the normal range.
+> **Standby:** Abroad, not Canada, under $400 from New York: Punta Cana, Dominican Republic: $279, Jan 26 to Feb 3, Delta, nonstop. Nassau, Bahamas: $280, Mar 16 to 23, Delta, nonstop. Montego Bay, Jamaica: $299, Jan 25 to Feb 4, JetBlue, nonstop. Oranjestad, Aruba: $306, Jan 4 to 13, Delta, nonstop. Liberia, Costa Rica: $321, Jan 23 to 27, American, 1 stop. These are the lowest cached fares, not confirmed deals. Want me to check whether one is actually below its usual price?
+>
+> **You:** Keep an eye on Tokyo and Lisbon
+>
+> **Standby:** Done. Your watchlist is Tokyo and Lisbon. They're checked first every day, whatever the daily alerts otherwise cover, and a deal there reaches you ahead of any other.
+>
+> **You:** I booked LaGuardia to Detroit, Jan 19 to 24, for $185
+>
+> **Standby:** Nice, I can follow that one. Which airline did you book, and is it nonstop? Also, is $185 per person?
+>
+> **You:** Delta, nonstop
+>
+> **Standby:** Tracking LaGuardia to Detroit, Jan 19 to 24, on Delta nonstop. The lowest Delta nonstop fare right now is $159, already under your $185, so it's worth asking Delta about a credit for the difference. I'll text you when the lowest fare drops to $166 or less (10% under what you paid), and I look every two days. I watch the lowest fare for those airports and dates, which may not be your exact flight.
 >
 > **You:** Any deals right now?
 >
-> **Standby:** Yep — Detroit is $68 round trip for Jan 19–24, and that's under the usual $70–$165. Check it here: https://www.google.com/travel/flights?q=Flights%20from%20LGA%20to%20DTW%20on%202027-01-19%20through%202027-01-24
+> **Standby:** Watchlist deal from New York: Tokyo for $1079 round trip. 30% under its 60-day median of $1537. Apr 6–14. Check it: https://www.google.com/travel/flights?q=Flights%20from%20EWR%20to%20HND%20on%202027-04-06%20through%202027-04-14
 
-The fourth reply is the point of the product: a $99 fare that sounds cheap is called normal, because it is.
+Three things to notice. The open question gets a question back before any search. The fare list is labelled as cached fares, not deals. And the booked trip is not tracked until the airline is known, because the cheapest fare on any airline that day was a different, lower number.
 
 ## What counts as a deal
 
@@ -184,6 +196,7 @@ The tests cover the deal rule, search scope, candidate selection, the watchlist,
 | [`src/standby.ts`](src/standby.ts) | Scan, price check, watchlist, tracked trips, daily run, re-price, per-user caps |
 | [`src/deals.ts`](src/deals.ts) | Pure deal logic, search scope, the price-drop rule and alert wording |
 | [`src/airports.ts`](src/airports.ts) | Country and continent of an airport, read from the generated `airports-data.ts` |
+| [`src/cities.ts`](src/cities.ts) | City names to codes, so "Tokyo" on the watchlist becomes TYO |
 | [`src/monid.ts`](src/monid.ts) | Monid REST client |
 | [`scripts/build-airports.ts`](scripts/build-airports.ts) | Rebuilds `airports-data.ts` from OurAirports |
 
@@ -199,3 +212,7 @@ The tests cover the deal rule, search scope, candidate selection, the watchlist,
 - **One date pair per deal.** Going only sends a deal with at least ten departure dates. Standby alerts on the single cheapest date pair it found.
 - **Keiki limits proactive texts.** Keiki allows three sends since a contact's last reply, so daily alerts pause until the user texts back.
 - **The daily loop needs an active Keiki plan.** Keiki's docs say loop installation is disabled for sandbox organizations.
+
+## License
+
+[MIT](LICENSE)
