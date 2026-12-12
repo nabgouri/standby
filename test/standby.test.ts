@@ -428,6 +428,16 @@ describe('watchlist', () => {
     expect(await loadWatchlist(store)).toEqual(['TYO', 'ROM']) // a refused change saves nothing
   })
 
+  test('takes a city name where the model sends one instead of a code', async () => {
+    const store = memoryStore()
+    // What the deployed agent sent for "watch Japan" in the 2026-12-12 eval run.
+    expect(await updateWatchlist(store, { add: ['Tokyo', 'Osaka'] })).toEqual(['TYO', 'OSA'])
+    expect(await updateWatchlist(store, { add: ['São Paulo, Brazil', ' new york ', 'TYO'], remove: ['osaka'] })).toEqual(['TYO', 'SAO', 'NYC'])
+    // Three capitals are a code; the same letters in lower case are the city.
+    expect(await updateWatchlist(store, { add: ['GOA', 'goa'] })).toEqual(['TYO', 'SAO', 'NYC', 'GOA', 'GOI'])
+    await expect(updateWatchlist(store, { add: ['Atlantis'] })).rejects.toThrow('"Atlantis" is not one')
+  })
+
   test('is scanned by name on top of the daily scan, and takes two of the three checks', async () => {
     const store = memoryStore()
     await updateWatchlist(store, { add: ['LIS', 'TYO'] })

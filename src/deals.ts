@@ -68,11 +68,21 @@ export const isOpen = (scope: Scope): boolean =>
   scope.kind === 'anywhere' && scope.countries.length + scope.continents.length + scope.excludeCountries.length === 0
 
 /** Validate and tidy a scope from a tool call or saved state. Throws on values it cannot read. */
+/**
+ * The three scopes, and the other words the model sends for them: it wrote
+ * "abroad" for international in an eval run (2026-12-12), which used to be
+ * refused.
+ */
+const SCOPE_WORDS: Readonly<Record<string, Scope['kind']>> = {
+  anywhere: 'anywhere', any: 'anywhere', all: 'anywhere', everywhere: 'anywhere', global: 'anywhere', worldwide: 'anywhere', world: 'anywhere',
+  domestic: 'domestic', home: 'domestic', 'home country': 'domestic', national: 'domestic', 'in country': 'domestic',
+  international: 'international', abroad: 'international', overseas: 'international', foreign: 'international', intl: 'international',
+}
+
 export function toScope(input: { kind?: unknown; countries?: unknown; continents?: unknown; excludeCountries?: unknown }): Scope {
-  const kind = input.kind === undefined || input.kind === null ? 'anywhere' : String(input.kind).trim().toLowerCase()
-  if (kind !== 'anywhere' && kind !== 'domestic' && kind !== 'international') {
-    throw new Error('scope must be anywhere, domestic or international')
-  }
+  const said = input.kind === undefined || input.kind === null ? 'anywhere' : String(input.kind).toLowerCase().replace(/[^a-z]+/g, ' ').trim()
+  const kind = Object.hasOwn(SCOPE_WORDS, said) ? SCOPE_WORDS[said] : undefined
+  if (!kind) throw new Error('scope must be anywhere, domestic or international')
   const list = (value: unknown): string[] => (Array.isArray(value) ? value.map((item) => String(item).trim()).filter(Boolean) : [])
   const countryCodes = (value: unknown): string[] => {
     const codes = [...new Set(list(value).map((code) => (code.toUpperCase() === 'UK' ? 'GB' : code.toUpperCase())))]

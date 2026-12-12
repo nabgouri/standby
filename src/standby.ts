@@ -6,6 +6,7 @@
  */
 
 import { airportsIn, GATEWAYS, gatewaysIn } from './airports.js'
+import { cityCode } from './cities.js'
 import {
   addDays,
   ANYWHERE,
@@ -166,6 +167,23 @@ const iataCode = (raw: string, what: string): string => {
   return code
 }
 
+/**
+ * A watchlist entry as a code. The tool asks for IATA codes, but the model
+ * sometimes sends "Tokyo", so a city name the table knows is accepted too.
+ * Three capitals are always a code; "goa" in lower case is the city (GOI), not
+ * Genoa's airport (GOA).
+ */
+const watchCode = (raw: string): string => {
+  const text = raw.trim()
+  if (/^[A-Z]{3}$/.test(text)) return text
+  const city = cityCode(text)
+  if (city) return city
+  if (/^[a-z]{3}$/i.test(text)) return text.toUpperCase()
+  throw new Error(
+    `A watchlist entry must be a three-letter IATA code, e.g. LIS or TYO. "${text}" is not one, and is not a city this tool knows by name. For a country, send the codes of its main cities.`,
+  )
+}
+
 /** The places the user wants checked first every day, as IATA city or airport codes. */
 export async function loadWatchlist(store: Store): Promise<string[]> {
   const raw = await store.get('watchlist')
@@ -178,8 +196,8 @@ export async function updateWatchlist(
   store: Store,
   change: { add?: ReadonlyArray<string> | undefined; remove?: ReadonlyArray<string> | undefined },
 ): Promise<string[]> {
-  const remove = new Set((change.remove ?? []).map((code) => iataCode(code, 'A watchlist entry')))
-  const add = (change.add ?? []).map((code) => iataCode(code, 'A watchlist entry'))
+  const remove = new Set((change.remove ?? []).map(watchCode))
+  const add = (change.add ?? []).map(watchCode)
   const list = [...new Set([...(await loadWatchlist(store)), ...add])].filter((code) => !remove.has(code))
   if (list.length > MAX_WATCHLIST) throw new Error(`The watchlist holds at most ${MAX_WATCHLIST} places. Remove one first.`)
   await store.set('watchlist', list)

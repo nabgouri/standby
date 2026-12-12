@@ -211,6 +211,15 @@ describe('scope', () => {
     expect(inScope(to('ZZZ'), ANYWHERE, 'US')).toBe(true)
   })
 
+  test('takes the other words the model uses for a scope', () => {
+    // "abroad" is what the deployed agent sent in the 2026-12-12 eval run.
+    for (const word of ['abroad', ' Abroad ', 'overseas', 'International']) expect(toScope({ kind: word }).kind).toBe('international')
+    for (const word of ['home', 'home_country', 'in-country']) expect(toScope({ kind: word }).kind).toBe('domestic')
+    for (const word of ['everywhere', 'worldwide', 'any']) expect(toScope({ kind: word }).kind).toBe('anywhere')
+    expect(() => toScope({ kind: 'nearby' })).toThrow('scope must be anywhere, domestic or international')
+    expect(() => toScope({ kind: '' })).toThrow('scope must be')
+  })
+
   test('domestic and international are relative to the home country', () => {
     const domestic = toScope({ kind: 'domestic' })
     const abroad = toScope({ kind: 'international' })
